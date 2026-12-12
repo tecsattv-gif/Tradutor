@@ -11,8 +11,8 @@ android {
         applicationId = "com.tecsattv.tradutor"
         minSdk = 23
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     signingConfigs {
@@ -50,4 +50,6 @@ android {
 dependencies {
     // tradução (Google ML Kit): baixa cada idioma uma vez (~30 MB) e depois traduz no próprio celular
     implementation("com.google.mlkit:translate:17.0.3")
+    // descobrir em qual idioma a frase foi dita (modo automático)
+    implementation("com.google.mlkit:language-id:17.0.6")
 }

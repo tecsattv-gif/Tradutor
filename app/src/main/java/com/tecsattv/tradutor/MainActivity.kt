@@ -75,7 +75,8 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         aba = prefs.getInt("aba", 0).coerceIn(0, 3)
         maosLivres = prefs.getBoolean("maosLivres", false)
         virarCima = prefs.getBoolean("virar", true)
-        falarTR = prefs.getBoolean("falarTR", false)
+        falarTR = prefs.getBoolean("falarTR", true)
+        autoTR = prefs.getBoolean("autoTR", true)
         tamanhoTR = prefs.getFloat("tamanhoTR", 24f)
         inverterTR = prefs.getBoolean("inverterTR", false)
 
@@ -99,6 +100,7 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         ouvinte.destruir()
         voz.fechar()
         motor.fechar()
+        detector.fechar()
     }
 
     private fun pedirMicrofone(): Boolean {
@@ -146,9 +148,12 @@ class MainActivity : Activity(), Ouvinte.Eventos {
 
         // abas
         val barra = LinearLayout(this).apply { setPadding(px(6), px(10), px(6), 0) }
-        listOf("Conversa", "Tempo real", "Texto", "Histórico").forEachIndexed { i, nome ->
+        listOf("Conversa", "Automático", "Texto", "Histórico").forEachIndexed { i, nome ->
             val b = tv(nome, 13f, texto, true).apply {
                 gravity = Gravity.CENTER; maxLines = 1
+                setPadding(px(2), 0, px(2), 0)
+                if (Build.VERSION.SDK_INT >= 26)
+                    setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
                 setOnClickListener { trocarAba(i) }
             }
             botoesAba.add(b)
@@ -205,7 +210,7 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         btOutro.text = "${outro.bandeira}  ${outro.nome}"
         prefs.edit().putString("meu", meu.codigo).putString("outro", outro.codigo).apply()
         if (::convCimaBotao.isInitialized) { limparDicasConversa(); atualizarConversa() }
-        if (::trDirecao.isInitialized) atualizarDirecaoTR()
+        if (::trBotao.isInitialized) { atualizarDirecaoTR(); atualizarBotaoTR() }
         if (::txtEntrada.isInitialized) txtEntrada.hint = "Escreva em ${meu.nome}…"
     }
 
@@ -413,19 +418,26 @@ class MainActivity : Activity(), Ouvinte.Eventos {
     }
 
     // ======================================================================
-    // Aba TEMPO REAL: escuta sem parar e vai traduzindo
+    // Aba TEMPO REAL: escuta sem parar e vai traduzindo.
+    // No modo AUTOMÁTICO ouve os dois idiomas, descobre qual foi falado
+    // e traduz para o outro — conversa inteira sem tocar na tela.
     // ======================================================================
 
     private var trAtivo = false
-    private var falarTR = false
+    private var falarTR = true
+    private var autoTR = true
     private var inverterTR = false
     private var tamanhoTR = 24f
     private lateinit var trBotao: TextView
     private lateinit var trDirecao: TextView
+    private lateinit var trAuto: TextView
+    private lateinit var trInverter: TextView
     private lateinit var trFalar: TextView
     private lateinit var trLista: LinearLayout
     private lateinit var trRolagem: ScrollView
     private lateinit var trStatus: TextView
+    private val detector = Detector()
+    private var ultimoFalante: Idioma? = null
 
     // item ao vivo (a frase que está sendo falada agora)
     private var vivoOriginal: TextView? = null
@@ -437,23 +449,45 @@ class MainActivity : Activity(), Ouvinte.Eventos {
     private val trDe get() = if (inverterTR) meu else outro
     private val trPara get() = if (inverterTR) outro else meu
 
+    /** Palpite quando não dá para saber o idioma: quem não falou por último. */
+    private fun palpiteTR(): Idioma = when (ultimoFalante?.codigo) {
+        meu.codigo -> outro
+        outro.codigo -> meu
+        else -> meu
+    }
+
     private fun montarTempoReal(): View {
         val tela = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(10), px(4), px(10), px(10))
         }
+        trDirecao = tv("", 16f, texto, true).apply {
+            gravity = Gravity.CENTER; maxLines = 1
+            setPadding(0, px(2), 0, px(6))
+            if (Build.VERSION.SDK_INT >= 26)
+                setAutoSizeTextTypeUniformWithConfiguration(11, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        }
+        tela.addView(trDirecao, lp(MP, WC))
+
         val linha1 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        trDirecao = tv("", 15f, texto, true).apply { setPadding(px(4), 0, 0, 0) }
-        val inv = botao("⇅ Inverter", tam = 13f) {
+        trAuto = botao("", tam = 13f) {
+            val estava = trAtivo
+            pararTudo()
+            autoTR = !autoTR
+            prefs.edit().putBoolean("autoTR", autoTR).apply()
+            atualizarDirecaoTR(); atualizarBotaoTR()
+            if (estava) iniciarTR()
+        }
+        trInverter = botao("⇅ Inverter", tam = 13f) {
             val estava = trAtivo
             pararTudo()
             inverterTR = !inverterTR
             prefs.edit().putBoolean("inverterTR", inverterTR).apply()
-            atualizarDirecaoTR()
+            atualizarDirecaoTR(); atualizarBotaoTR()
             if (estava) iniciarTR()
         }
-        linha1.addView(trDirecao, lp(0, WC, 1f))
-        linha1.addView(inv, lp(WC, WC))
+        linha1.addView(trAuto, lp(0, WC, 1f))
+        linha1.addView(trInverter, lp(WC, WC).apply { leftMargin = px(6) })
         tela.addView(linha1, lp(MP, WC))
 
         val linha2 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(8), 0, px(8)) }
@@ -490,7 +524,8 @@ class MainActivity : Activity(), Ouvinte.Eventos {
     }
 
     private fun atualizarDirecaoTR() {
-        trDirecao.text = "${trDe.bandeira} ${trDe.nome}  →  ${trPara.bandeira} ${trPara.nome}"
+        trDirecao.text = if (autoTR) "${meu.bandeira} ${meu.nome}  ⇄  ${outro.bandeira} ${outro.nome}"
+                         else "${trDe.bandeira} ${trDe.nome}  →  ${trPara.bandeira} ${trPara.nome}"
     }
 
     private fun atualizarBotaoTR() {
@@ -498,7 +533,12 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         trBotao.background = fundo(if (trAtivo) vermelho else azul, 14)
         trFalar.text = if (falarTR) "🔊 Falar tradução: SIM" else "🔇 Falar tradução: não"
         trFalar.background = fundo(if (falarTR) verde else cartao2, 12)
-        if (!trAtivo) trStatus.text = "Deixe o celular perto de quem está falando em ${trDe.nome}"
+        trAuto.text = if (autoTR) "🔀 Detecção automática: LIGADA" else "🔀 Detecção automática: desligada"
+        trAuto.background = fundo(if (autoTR) verde else cartao2, 12)
+        trInverter.visibility = if (autoTR) View.GONE else View.VISIBLE
+        if (!trAtivo) trStatus.text =
+            if (autoTR) "Fale em ${meu.nome} ou ${outro.nome}: o app descobre e traduz para o outro"
+            else "Deixe o celular perto de quem está falando em ${trDe.nome}"
     }
 
     private fun mudarTamanhoTR(d: Float) {
@@ -515,6 +555,7 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         if (!pedirMicrofone()) return
         if (!ouvinte.disponivel()) { aviso("Reconhecimento de voz do Google não encontrado neste celular"); return }
         trAtivo = true
+        ultimoFalante = null
         telaLigada(true)
         atualizarBotaoTR()
         ouvirTR()
@@ -523,8 +564,16 @@ class MainActivity : Activity(), Ouvinte.Eventos {
     private fun ouvirTR() {
         if (!trAtivo || aba != 1) return
         origem = Origem.TEMPO_REAL
-        trStatus.text = "Ouvindo ${trDe.nome}…"
-        ouvinte.ouvir(trDe, true)
+        if (autoTR) {
+            // ouve com o idioma do palpite como principal e o outro como adicional
+            val principal = palpiteTR()
+            val segundo = if (principal.codigo == meu.codigo) outro else meu
+            trStatus.text = "Ouvindo ${meu.nome} e ${outro.nome}…"
+            ouvinte.ouvir(principal, true, segundo)
+        } else {
+            trStatus.text = "Ouvindo ${trDe.nome}…"
+            ouvinte.ouvir(trDe, true)
+        }
     }
 
     private fun novoBlocoTR(): Pair<TextView, TextView> {
@@ -554,6 +603,14 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         rolarFimTR()
     }
 
+    /** Descobre o par de idiomas da frase (automático) ou usa a direção fixa. */
+    private fun parTR(frase: String, detectado: String?, fim: (Idioma, Idioma) -> Unit) {
+        if (!autoTR) { fim(trDe, trPara); return }
+        detector.escolher(frase, meu, outro, detectado, palpiteTR()) { de ->
+            fim(de, if (de.codigo == meu.codigo) outro else meu)
+        }
+    }
+
     /** Traduz a frase enquanto a pessoa ainda fala (sem acumular pedidos). */
     private fun traduzirParcialTR() {
         if (parcialEmVoo) { parcialPendente = true; return }
@@ -561,44 +618,49 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         val frase = parcialAtual
         parcialEmVoo = true
         parcialPendente = false
-        motor.traduzir(trDe, trPara, frase,
-            aoBaixar = { trStatus.text = "Baixando ${trPara.nome} pela primeira vez (só uma vez)…" },
-            ok = { trad ->
-                parcialEmVoo = false
-                if (vivoTraducao === alvo) {
-                    alvo.text = trad
-                    alvo.setTextColor(fraco)
-                    rolarFimTR()
-                }
-                if (parcialPendente && vivoTraducao != null) traduzirParcialTR()
-            },
-            erro = { msg -> parcialEmVoo = false; trStatus.text = msg })
+        parTR(frase, null) { de, para ->
+            motor.traduzir(de, para, frase,
+                aoBaixar = { trStatus.text = "Baixando ${para.nome} pela primeira vez (só uma vez)…" },
+                ok = { trad ->
+                    parcialEmVoo = false
+                    if (vivoTraducao === alvo) {
+                        alvo.text = trad
+                        alvo.setTextColor(fraco)
+                        rolarFimTR()
+                    }
+                    if (parcialPendente && vivoTraducao != null) traduzirParcialTR()
+                },
+                erro = { msg -> parcialEmVoo = false; trStatus.text = msg })
+        }
     }
 
-    private fun finalTR(frase: String) {
+    private fun finalTR(frase: String, detectado: String? = null) {
         val o = vivoOriginal ?: novoBlocoTR().also { vivoTraducao = it.second }.first
         val t = vivoTraducao!!
         vivoOriginal = null; vivoTraducao = null
         parcialAtual = ""; parcialPendente = false
         o.text = frase
-        val de = trDe; val para = trPara
         if (!falarTR) h.post { ouvirTR() } // volta a escutar na hora para não perder a próxima frase
         else { origem = null; trStatus.text = "Traduzindo…" }
-        motor.traduzir(de, para, frase,
-            ok = { trad ->
-                t.text = trad
-                t.setTextColor(texto)
-                rolarFimTR()
-                historico.adicionar(de, para, frase, trad)
-                if (falarTR && trAtivo) {
-                    trStatus.text = "Falando…"
-                    voz.falar(trad, para) { ouvirTR() }
-                }
-            },
-            erro = { msg ->
-                trStatus.text = msg
-                if (falarTR) h.postDelayed({ ouvirTR() }, 500)
-            })
+        parTR(frase, detectado) { de, para ->
+            ultimoFalante = de
+            o.text = "${de.bandeira} $frase"
+            motor.traduzir(de, para, frase,
+                ok = { trad ->
+                    t.text = "${para.bandeira} $trad"
+                    t.setTextColor(texto)
+                    rolarFimTR()
+                    historico.adicionar(de, para, frase, trad)
+                    if (falarTR && trAtivo) {
+                        trStatus.text = "Falando em ${para.nome}…"
+                        voz.falar(trad, para) { ouvirTR() }
+                    }
+                },
+                erro = { msg ->
+                    trStatus.text = msg
+                    if (falarTR) h.postDelayed({ ouvirTR() }, 500)
+                })
+        }
     }
 
     // ======================================================================
@@ -828,7 +890,7 @@ class MainActivity : Activity(), Ouvinte.Eventos {
             .setMessage(
                 "Tradução em tempo real entre Português, Inglês, Espanhol, Francês, Alemão e Italiano.\n\n" +
                 "• Conversa: cada um fala no seu idioma e o celular traduz e fala.\n" +
-                "• Tempo real: escuta sem parar e vai mostrando a tradução.\n" +
+                "• Automático: escuta sem parar, descobre qual dos dois idiomas foi falado e traduz para o outro, sem tocar na tela.\n" +
                 "• Texto: escreva ou dite e traduza.\n\n" +
                 "O reconhecimento de voz usa a internet. A tradução baixa cada idioma uma vez e depois funciona no celular.\n\n" +
                 "Criado por Luiz Alberto Cardoso\ntecsattv@gmail.com"
@@ -863,11 +925,11 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         }
     }
 
-    override fun aoFinal(texto: String) {
+    override fun aoFinal(texto: String, idiomaDetectado: String?) {
         when (origem) {
             Origem.EU -> finalConversa(Origem.EU, texto)
             Origem.OUTRO -> finalConversa(Origem.OUTRO, texto)
-            Origem.TEMPO_REAL -> finalTR(texto)
+            Origem.TEMPO_REAL -> finalTR(texto, idiomaDetectado)
             Origem.DITADO -> {
                 origem = null
                 txtMic.background = fundo(cartao2, 12)

@@ -13,7 +13,7 @@ class Ouvinte(private val ctx: Context, private val eventos: Eventos) {
     interface Eventos {
         fun aoComecar()
         fun aoParcial(texto: String)
-        fun aoFinal(texto: String)
+        fun aoFinal(texto: String, idiomaDetectado: String?)
         fun aoErro(codigo: Int)
         fun aoNivel(rms: Float)
     }
@@ -40,7 +40,8 @@ class Ouvinte(private val ctx: Context, private val eventos: Eventos) {
             override fun onResults(results: Bundle?) {
                 ouvindo = false
                 val t = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                if (t.isBlank()) eventos.aoErro(SpeechRecognizer.ERROR_NO_MATCH) else eventos.aoFinal(t)
+                val det = results?.getString("detected_language")
+                if (t.isBlank()) eventos.aoErro(SpeechRecognizer.ERROR_NO_MATCH) else eventos.aoFinal(t, det)
             }
             override fun onPartialResults(partialResults: Bundle?) {
                 val t = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
@@ -52,14 +53,29 @@ class Ouvinte(private val ctx: Context, private val eventos: Eventos) {
         return novo
     }
 
-    fun ouvir(idioma: Idioma, continuo: Boolean) {
+    /**
+     * Ouve no [idioma]. Se [segundo] for dado, aceita os dois idiomas ao mesmo tempo
+     * (detecção automática: o Google transcreve no idioma em que a pessoa falar).
+     */
+    fun ouvir(idioma: Idioma, continuo: Boolean, segundo: Idioma? = null) {
         val r = criar()
         try { r.cancel() } catch (_: Exception) {}
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, idioma.fala)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, idioma.fala)
-            putExtra("android.speech.extra.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE", idioma.fala)
+            if (segundo == null) {
+                putExtra("android.speech.extra.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE", idioma.fala)
+            } else {
+                val ambos = arrayListOf(idioma.fala, segundo.fala)
+                // app Google: idiomas adicionais (como no teclado com vários idiomas)
+                putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf(segundo.fala))
+                // Android 14+: detecção e troca automática de idioma
+                putExtra("android.speech.extra.ENABLE_LANGUAGE_DETECTION", true)
+                putStringArrayListExtra("android.speech.extra.LANGUAGE_DETECTION_ALLOWED_LANGUAGES", ambos)
+                putExtra("android.speech.extra.ENABLE_LANGUAGE_SWITCH", "balanced")
+                putStringArrayListExtra("android.speech.extra.LANGUAGE_SWITCH_ALLOWED_LANGUAGES", ambos)
+            }
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.packageName)
