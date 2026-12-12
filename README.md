@@ -15,10 +15,9 @@ O APK fica em **Releases** (`Tradutor-vX.Y.Z.apk`).
 No topo escolha **o seu idioma** e **o idioma da outra pessoa** (o botão ⇄ troca os dois).
 
 ### Conversa
-O celular fica no meio, entre as duas pessoas.
-- A parte de **baixo** é sua: toque no 🎤, fale no seu idioma; a tradução aparece na parte de cima e o celular **fala em voz alta** no idioma da outra pessoa.
-- A parte de **cima** é da outra pessoa (fica **virada** para ela ler de frente; dá para desvirar). O botão dela vem escrito no idioma dela.
-- **Mãos livres**: depois de cada tradução falada, o app já começa a escutar a outra pessoa sozinho — a conversa segue sem tocar na tela.
+O celular fica no meio, entre as duas pessoas. A parte de **baixo** é sua, a de **cima** é da outra pessoa (fica **virada** para ela ler de frente; dá para desvirar).
+- **🔀 Automático** (ligado por padrão): toque **uma vez** em qualquer microfone e pronto — o app ouve os dois idiomas, descobre quem falou, mostra a frase no lado de quem falou, a tradução no lado do outro e **fala em voz alta**. Depois volta a ouvir sozinho. A última tradução fica na tela até a próxima frase. Toque num microfone de novo para parar.
+- Com o automático desligado: cada um toca no seu 🎤 antes de falar (o botão da outra pessoa vem escrito no idioma dela).
 
 ### Automático (antes "Tempo real")
 Escuta **sem parar** e vai mostrando a tradução enquanto a pessoa fala (em cinza enquanto ainda fala, em branco quando a frase termina).
@@ -56,5 +55,6 @@ Guarda as últimas 300 traduções no celular. Toque para ouvir, segure para cop
 
 ## Versões
 
+- **1.2.0** — Conversa automática (detecta o idioma e responde sozinha, sem tocar na tela; não apaga mais a tradução ao voltar a ouvir). Respostas mais rápidas: espera menos silêncio no fim da frase, vai traduzindo enquanto a pessoa fala e reaproveita essa tradução, e já deixa o par de idiomas carregado ao abrir o app.
 - **1.1.0** — aba Automático com detecção automática do idioma (conversa toda por voz, sem tocar na tela); nomes das abas não ficam mais cortados.
 - **1.0.0** — primeira versão: Conversa (com mãos livres e tela virada), Tempo real, Texto, Histórico e configurações.

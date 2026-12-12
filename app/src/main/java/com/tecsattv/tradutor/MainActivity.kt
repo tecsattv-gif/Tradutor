@@ -60,7 +60,7 @@ class MainActivity : Activity(), Ouvinte.Eventos {
     private lateinit var btOutro: TextView
 
     // ---------- estado ----------
-    private enum class Origem { EU, OUTRO, TEMPO_REAL, DITADO }
+    private enum class Origem { EU, OUTRO, AUTO_CONV, TEMPO_REAL, DITADO }
     private var origem: Origem? = null
     private var aba = 0
     private val botoesAba = mutableListOf<TextView>()
@@ -73,7 +73,7 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         meu = Idiomas.por(prefs.getString("meu", "pt"))
         outro = Idiomas.por(prefs.getString("outro", "es"))
         aba = prefs.getInt("aba", 0).coerceIn(0, 3)
-        maosLivres = prefs.getBoolean("maosLivres", false)
+        autoConv = prefs.getBoolean("autoConv", true)
         virarCima = prefs.getBoolean("virar", true)
         falarTR = prefs.getBoolean("falarTR", true)
         autoTR = prefs.getBoolean("autoTR", true)
@@ -210,6 +210,7 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         btOutro.text = "${outro.bandeira}  ${outro.nome}"
         prefs.edit().putString("meu", meu.codigo).putString("outro", outro.codigo).apply()
         if (::convCimaBotao.isInitialized) { limparDicasConversa(); atualizarConversa() }
+        motor.preparar(meu, outro) // baixa e carrega o par já, para a 1ª frase sair rápida
         if (::trBotao.isInitialized) { atualizarDirecaoTR(); atualizarBotaoTR() }
         if (::txtEntrada.isInitialized) txtEntrada.hint = "Escreva em ${meu.nome}…"
     }
@@ -242,7 +243,9 @@ class MainActivity : Activity(), Ouvinte.Eventos {
     private fun pararTudo() {
         trAtivo = false
         parcialEmVoo = false
-        maosLivresSeguidas = 0
+        convAutoAtivo = false
+        parcialConvEmVoo = false
+        tentativas = 0
         h.removeCallbacksAndMessages(null)
         ouvinte.parar()
         voz.calar()
@@ -257,9 +260,13 @@ class MainActivity : Activity(), Ouvinte.Eventos {
     // Aba CONVERSA: celular no meio, cada um fala no seu idioma
     // ======================================================================
 
-    private var maosLivres = false
+    private var autoConv = true
+    private var convAutoAtivo = false
+    private var ultimoConv: Idioma? = null
+    private var parcialConv = ""
+    private var parcialConvEmVoo = false
     private var virarCima = true
-    private var maosLivresSeguidas = 0
+    private var tentativas = 0
 
     private lateinit var convCima: LinearLayout
     private lateinit var convCimaTexto: TextView
@@ -316,10 +323,11 @@ class MainActivity : Activity(), Ouvinte.Eventos {
             setPadding(0, px(6), 0, px(6))
         }
         convMaos = botao("", tam = 13f) {
-            maosLivres = !maosLivres
-            prefs.edit().putBoolean("maosLivres", maosLivres).apply()
+            pararTudo()
+            autoConv = !autoConv
+            prefs.edit().putBoolean("autoConv", autoConv).apply()
+            convStatus.text = ""
             atualizarConversa()
-            if (maosLivres) aviso("Mãos livres: depois de cada tradução o app já escuta a outra pessoa")
         }
         convVirar = botao("", tam = 13f) {
             virarCima = !virarCima
@@ -340,15 +348,15 @@ class MainActivity : Activity(), Ouvinte.Eventos {
 
     private fun atualizarConversa() {
         convCima.rotation = if (virarCima) 180f else 0f
-        convMaos.text = if (maosLivres) "🙌 Mãos livres: LIGADO" else "🙌 Mãos livres: desligado"
-        convMaos.background = fundo(if (maosLivres) verde else cartao2, 12)
+        convMaos.text = if (autoConv) "🔀 Automático: LIGADO" else "🔀 Automático: desligado"
+        convMaos.background = fundo(if (autoConv) verde else cartao2, 12)
         convVirar.text = if (virarCima) "🔄 Parte de cima virada" else "🔄 Parte de cima normal"
-        val ouvindoCima = origem == Origem.OUTRO
-        val ouvindoBaixo = origem == Origem.EU
-        pintarMic(convCimaBotao, ouvindoCima)
-        pintarMic(convBaixoBotao, ouvindoBaixo)
+        pintarMic(convCimaBotao, origem == Origem.OUTRO || convAutoAtivo)
+        pintarMic(convBaixoBotao, origem == Origem.EU || convAutoAtivo)
         if (convCimaTexto.text.isEmpty() && convCimaOriginal.text.isEmpty()) convCimaOriginal.text = "${outro.bandeira} ${outro.toque}"
         if (convBaixoTexto.text.isEmpty() && convBaixoOriginal.text.isEmpty()) convBaixoOriginal.text = "${meu.bandeira} ${meu.toque}"
+        if (!convAutoAtivo && origem == null && convStatus.text.isEmpty())
+            convStatus.text = if (autoConv) "Toque num microfone uma vez: depois é só conversar" else ""
     }
 
     private fun limparDicasConversa() {
@@ -364,13 +372,18 @@ class MainActivity : Activity(), Ouvinte.Eventos {
 
     private fun tocarConversa(lado: Origem) {
         if (!pedirMicrofone()) return
-        if (origem == lado) { pararTudo(); return }
+        if (origem == lado || convAutoAtivo) { pararTudo(); convStatus.text = "Parado"; return }
         if (!ouvinte.disponivel()) { aviso("Reconhecimento de voz do Google não encontrado neste celular"); return }
         voz.calar()
-        maosLivresSeguidas = 0
-        ouvirConversa(lado)
+        tentativas = 0
+        if (autoConv) {
+            convAutoAtivo = true
+            ultimoConv = null
+            ouvirAutoConv()
+        } else ouvirConversa(lado)
     }
 
+    /** Modo manual: ouve só o idioma do lado tocado. */
     private fun ouvirConversa(lado: Origem) {
         origem = lado
         telaLigada(true)
@@ -380,6 +393,43 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         convStatus.text = "Ouvindo em ${idioma.nome}…"
         atualizarConversa()
         ouvinte.ouvir(idioma, false)
+    }
+
+    /** Modo automático: ouve os dois idiomas e descobre quem falou. Não apaga a última tradução. */
+    private fun ouvirAutoConv() {
+        if (!convAutoAtivo || aba != 0) return
+        origem = Origem.AUTO_CONV
+        parcialConv = ""
+        telaLigada(true)
+        val principal = when (ultimoConv?.codigo) { meu.codigo -> outro; outro.codigo -> meu; else -> meu }
+        val segundo = if (principal.codigo == meu.codigo) outro else meu
+        convStatus.text = "🎤 Ouvindo ${meu.nome} e ${outro.nome}…"
+        atualizarConversa()
+        ouvinte.ouvir(principal, true, segundo)
+    }
+
+    private fun palpiteConv(): Idioma = when (ultimoConv?.codigo) { meu.codigo -> outro; outro.codigo -> meu; else -> meu }
+
+    /** Enquanto a pessoa fala: mostra o que está ouvindo e já vai traduzindo por trás (resposta mais rápida). */
+    private fun parcialAutoConv(frase: String) {
+        parcialConv = frase
+        convStatus.text = "🎤 $frase"
+        if (parcialConvEmVoo) return
+        parcialConvEmVoo = true
+        detector.escolher(frase, meu, outro, null, palpiteConv()) { de ->
+            val para = if (de.codigo == meu.codigo) outro else meu
+            motor.traduzir(de, para, frase, ok = { parcialConvEmVoo = false }, erro = { parcialConvEmVoo = false })
+        }
+    }
+
+    private fun finalAutoConv(frase: String, detectado: String?) {
+        origem = null
+        parcialConv = ""
+        convStatus.text = "Traduzindo…"
+        detector.escolher(frase, meu, outro, detectado, palpiteConv()) { de ->
+            ultimoConv = de
+            finalConversa(if (de.codigo == meu.codigo) Origem.EU else Origem.OUTRO, frase)
+        }
     }
 
     private fun finalConversa(lado: Origem, frase: String) {
@@ -399,22 +449,21 @@ class MainActivity : Activity(), Ouvinte.Eventos {
             ok = { trad ->
                 txDestinoOriginal.text = "${para.bandeira} ${para.nome}"
                 txDestino.text = trad
-                convStatus.text = ""
+                convStatus.text = "🔊 Falando em ${para.nome}…"
                 historico.adicionar(de, para, frase, trad)
-                val falou = voz.falar(trad, para) { depoisDeFalarConversa(lado) }
+                val falou = voz.falar(trad, para) { depoisDeFalarConversa() }
                 if (!falou) convStatus.text = "Voz em ${para.nome} não instalada (⚙ › Voz do celular)"
             },
             erro = { msg ->
                 convStatus.text = msg
                 txDestinoOriginal.text = ""
-                telaLigada(false)
+                if (convAutoAtivo) h.postDelayed({ ouvirAutoConv() }, 800) else telaLigada(false)
             })
     }
 
-    private fun depoisDeFalarConversa(lado: Origem) {
-        if (maosLivres && aba == 0 && origem == null) {
-            ouvirConversa(if (lado == Origem.EU) Origem.OUTRO else Origem.EU)
-        } else telaLigada(false)
+    private fun depoisDeFalarConversa() {
+        if (convAutoAtivo && aba == 0) ouvirAutoConv()
+        else { telaLigada(false); if (convStatus.text.startsWith("🔊")) convStatus.text = "" }
     }
 
     // ======================================================================
@@ -909,6 +958,12 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         val b = when (origem) {
             Origem.EU -> convBaixoBotao
             Origem.OUTRO -> convCimaBotao
+            Origem.AUTO_CONV -> {
+                val s = 1f + ((rms + 2f) / 12f).coerceIn(0f, 1f) * 0.18f
+                convCimaBotao.scaleX = s; convCimaBotao.scaleY = s
+                convBaixoBotao.scaleX = s; convBaixoBotao.scaleY = s
+                return
+            }
             else -> return
         }
         val s = 1f + ((rms + 2f) / 12f).coerceIn(0f, 1f) * 0.18f
@@ -919,6 +974,7 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         when (origem) {
             Origem.EU -> convBaixoTexto.text = texto
             Origem.OUTRO -> convCimaTexto.text = texto
+            Origem.AUTO_CONV -> parcialAutoConv(texto)
             Origem.TEMPO_REAL -> parcialTR(texto)
             Origem.DITADO -> {}
             null -> {}
@@ -929,6 +985,7 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         when (origem) {
             Origem.EU -> finalConversa(Origem.EU, texto)
             Origem.OUTRO -> finalConversa(Origem.OUTRO, texto)
+            Origem.AUTO_CONV -> finalAutoConv(texto, idiomaDetectado)
             Origem.TEMPO_REAL -> finalTR(texto, idiomaDetectado)
             Origem.DITADO -> {
                 origem = null
@@ -964,19 +1021,23 @@ class MainActivity : Activity(), Ouvinte.Eventos {
                     else -> h.postDelayed({ ouvirTR() }, if (semFala) 60L else 300L)
                 }
             }
+            Origem.AUTO_CONV -> {
+                if (parcialConv.isNotBlank() && !idiomaFalta && !semRede) { finalAutoConv(parcialConv, null); return }
+                when {
+                    idiomaFalta -> { pararTudo(); convStatus.text = msgIdioma(palpiteConv()) }
+                    semRede -> { convStatus.text = "Sem internet para o reconhecimento de voz… tentando de novo"; h.postDelayed({ ouvirAutoConv() }, 2000) }
+                    ocupado -> h.postDelayed({ ouvirAutoConv() }, 400)
+                    else -> h.postDelayed({ ouvirAutoConv() }, if (semFala) 60L else 300L)
+                }
+            }
             Origem.EU, Origem.OUTRO -> {
                 val idioma = if (o == Origem.EU) meu else outro
                 val (orig, princ) = if (o == Origem.EU) convBaixoOriginal to convBaixoTexto else convCimaOriginal to convCimaTexto
                 // se ouviu algo parcial, usa
                 val parcial = princ.text.toString()
                 if (parcial.isNotBlank() && !idiomaFalta && !semRede) { finalConversa(o, parcial); return }
-                if (semFala && maosLivres && maosLivresSeguidas < 3) {
-                    maosLivresSeguidas++
-                    h.postDelayed({ ouvirConversa(o) }, 100)
-                    return
-                }
-                if (ocupado && maosLivresSeguidas < 3) {
-                    maosLivresSeguidas++
+                if (ocupado && tentativas < 3) {
+                    tentativas++
                     h.postDelayed({ ouvirConversa(o) }, 400)
                     return
                 }

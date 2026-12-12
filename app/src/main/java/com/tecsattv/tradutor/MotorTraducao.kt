@@ -17,6 +17,12 @@ class MotorTraducao {
     private val tradutores = HashMap<String, Translator>()
     private val prontos = HashSet<String>()
 
+    // guarda as últimas traduções: quando a frase final é igual à parcial já traduzida,
+    // a resposta sai na hora, sem esperar
+    private val cache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 200
+    }
+
     fun traduzir(
         de: Idioma, para: Idioma, texto: String,
         aoBaixar: () -> Unit = {},
@@ -26,6 +32,9 @@ class MotorTraducao {
         if (texto.isBlank()) { ok(""); return }
         if (de.codigo == para.codigo) { ok(texto); return }
         val chave = de.codigo + ">" + para.codigo
+        val chaveCache = chave + ":" + texto.trim()
+        cache[chaveCache]?.let { ok(it); return }
+        val okGuarda: (String) -> Unit = { r -> cache[chaveCache] = r; ok(r) }
         val t = tradutores.getOrPut(chave) {
             Translation.getClient(
                 TranslatorOptions.Builder()
@@ -36,7 +45,7 @@ class MotorTraducao {
         }
         if (chave in prontos) {
             t.translate(texto)
-                .addOnSuccessListener { ok(it) }
+                .addOnSuccessListener { okGuarda(it) }
                 .addOnFailureListener { erro("Falha na tradução") }
             return
         }
@@ -45,12 +54,18 @@ class MotorTraducao {
             .addOnSuccessListener {
                 prontos.add(chave)
                 t.translate(texto)
-                    .addOnSuccessListener { ok(it) }
+                    .addOnSuccessListener { okGuarda(it) }
                     .addOnFailureListener { erro("Falha na tradução") }
             }
             .addOnFailureListener {
                 erro("Não consegui baixar o idioma. Verifique a internet.")
             }
+    }
+
+    /** Deixa o par de idiomas pronto (baixado e carregado) antes da primeira frase. */
+    fun preparar(a: Idioma, b: Idioma) {
+        traduzir(a, b, "ok", ok = {}, erro = {})
+        traduzir(b, a, "ok", ok = {}, erro = {})
     }
 
     /** Baixa todos os idiomas de uma vez (para depois funcionar sem internet). */
