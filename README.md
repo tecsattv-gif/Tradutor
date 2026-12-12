@@ -12,6 +12,8 @@ O APK fica em **Releases** (`Tradutor-vX.Y.Z.apk`).
 
 ## Como funciona
 
+Ao abrir aparece a **tela de abertura** animada: um globo com dois balões de fala ("Olá!" e outro que vai trocando: Hello, ¡Hola!, Bonjour, Hallo, Ciao), o nome, as bandeiras dos idiomas, a versão e o autor, por cerca de 2,5 segundos — toque para pular.
+
 No topo escolha **o seu idioma** e **o idioma da outra pessoa** (o botão ⇄ troca os dois).
 
 ### Conversa
@@ -55,6 +57,7 @@ Guarda as últimas 300 traduções no celular. Toque para ouvir, segure para cop
 
 ## Versões
 
+- **1.3.0** — tela de abertura animada (globo, balões de fala em vários idiomas, versão e autor).
 - **1.2.0** — Conversa automática (detecta o idioma e responde sozinha, sem tocar na tela; não apaga mais a tradução ao voltar a ouvir). Respostas mais rápidas: espera menos silêncio no fim da frase, vai traduzindo enquanto a pessoa fala e reaproveita essa tradução, e já deixa o par de idiomas carregado ao abrir o app.
 - **1.1.0** — aba Automático com detecção automática do idioma (conversa toda por voz, sem tocar na tela); nomes das abas não ficam mais cortados.
 - **1.0.0** — primeira versão: Conversa (com mãos livres e tela virada), Tempo real, Texto, Histórico e configurações.

@@ -85,7 +85,10 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         voz.velocidade = prefs.getFloat("velocidade", 1.0f)
         historico = Historico(this)
 
-        setContentView(montar())
+        val raizTela = FrameLayout(this)
+        raizTela.addView(montar())
+        if (savedInstanceState == null) raizTela.addView(montarAbertura())
+        setContentView(raizTela)
         trocarAba(aba)
         pedirMicrofone()
     }
@@ -191,6 +194,83 @@ class MainActivity : Activity(), Ouvinte.Eventos {
         telas.forEach { conteudo.addView(it) }
         raiz.addView(conteudo, lp(MP, 0, 1f))
         return raiz
+    }
+
+    /**
+     * Tela de abertura: globo com dois balões de fala ("Olá!" e um balão que vai
+     * mudando de idioma), nome, bandeiras, versão e autor. Some sozinha (~2,4 s) ou ao tocar.
+     */
+    private fun montarAbertura(): View {
+        val abertura = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#0E2A4D"), Color.parseColor("#121417"), Color.parseColor("#121417"))
+            )
+            isClickable = true
+        }
+
+        // arte: globo + balões
+        val arte = FrameLayout(this)
+        val globo = android.widget.ImageView(this).apply { setImageResource(R.drawable.arte_globo) }
+        arte.addView(globo, FrameLayout.LayoutParams(px(190), px(190), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        fun balao(fundoRes: Int, cor: Int, gravidade: Int) = tv("", 22f, cor, true).apply {
+            setBackgroundResource(fundoRes)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, px(16))
+            maxLines = 1
+        }.also { arte.addView(it, FrameLayout.LayoutParams(px(130), px(100), gravidade)) }
+        val balaoAzul = balao(R.drawable.balao_azul, Color.WHITE, Gravity.TOP or Gravity.START)
+        val balaoBranco = balao(R.drawable.balao_branco, Color.parseColor("#1B1F24"), Gravity.TOP or Gravity.END)
+        balaoAzul.text = "Olá!"
+        abertura.addView(arte, lp(px(300), px(270)))
+
+        abertura.addView(tv("Tradutor", 36f, texto, true).apply {
+            gravity = Gravity.CENTER; setPadding(0, px(14), 0, 0); letterSpacing = 0.04f
+        })
+        abertura.addView(tv("Tradução em tempo real por voz", 15f, fraco).apply { gravity = Gravity.CENTER; setPadding(0, px(4), 0, 0) })
+        val bandeiras = tv(Idiomas.todos.joinToString("   ") { it.bandeira }, 24f).apply { gravity = Gravity.CENTER; setPadding(0, px(22), 0, 0) }
+        abertura.addView(bandeiras)
+        abertura.addView(tv("Versão ${BuildConfig.VERSION_NAME}", 14f, azul, true).apply { gravity = Gravity.CENTER; setPadding(0, px(36), 0, 0) })
+        abertura.addView(tv("Luiz Alberto Cardoso", 13f, fraco).apply { gravity = Gravity.CENTER; setPadding(0, px(4), 0, 0) })
+
+        // animações
+        globo.alpha = 0f; globo.scaleX = 0.5f; globo.scaleY = 0.5f; globo.rotation = -25f
+        globo.animate().alpha(1f).scaleX(1f).scaleY(1f).rotation(0f).setDuration(700)
+            .setInterpolator(android.view.animation.OvershootInterpolator(1.2f)).start()
+        for ((v, atraso) in listOf(balaoAzul to 350L, balaoBranco to 650L)) {
+            v.alpha = 0f; v.scaleX = 0.3f; v.scaleY = 0.3f
+            v.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(atraso).setDuration(380)
+                .setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
+        }
+        bandeiras.alpha = 0f
+        bandeiras.animate().alpha(1f).setStartDelay(800).setDuration(500).start()
+
+        // balão branco passa pelos idiomas
+        val saudacoes = listOf("Hello!", "¡Hola!", "Bonjour!", "Hallo!", "Ciao!")
+        var k = 0
+        var fechada = false
+        val trocar = object : Runnable {
+            override fun run() {
+                if (fechada) return
+                balaoBranco.text = saudacoes[k % saudacoes.size]; k++
+                balaoBranco.postDelayed(this, 360)
+            }
+        }
+        balaoBranco.post(trocar)
+
+        val fechar = {
+            if (!fechada) {
+                fechada = true
+                abertura.animate().alpha(0f).setDuration(350).withEndAction {
+                    (abertura.parent as? android.view.ViewGroup)?.removeView(abertura)
+                }.start()
+            }
+        }
+        abertura.setOnClickListener { fechar() }
+        abertura.postDelayed({ fechar() }, 2400)
+        return abertura
     }
 
     private fun trocarAba(i: Int) {

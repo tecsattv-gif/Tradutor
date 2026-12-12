@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- globo da tela de abertura -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="200dp" android:height="200dp"
+    android:viewportWidth="200" android:viewportHeight="200">
+    <path android:fillColor="#FF17324F" android:strokeColor="#FF3D9BFF" android:strokeWidth="5"
+        android:pathData="M20,100 a80,80 0 1,0 160,0 a80,80 0 1,0 -160,0 z" />
+    <path android:fillColor="#00000000" android:strokeColor="#995AAEFF" android:strokeWidth="3"
+        android:pathData="M62,100 a38,80 0 1,0 76,0 a38,80 0 1,0 -76,0 z" />
+    <path android:fillColor="#00000000" android:strokeColor="#995AAEFF" android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M100,22 V178 M30,66 H170 M30,134 H170 M22,100 H178" />
+    <!-- continentes estilizados -->
+    <path android:fillColor="#FF2ECC71"
+        android:pathData="M58,58 q14,-10 30,-4 q6,10 -4,18 q-10,4 -8,14 q-2,10 -12,8 q-12,-6 -12,-18 q-2,-10 6,-18 z" />
+    <path android:fillColor="#FF2ECC71"
+        android:pathData="M112,52 q18,-6 32,6 q8,10 2,20 q-10,6 -20,2 q-8,8 -16,2 q-6,-14 2,-30 z" />
+    <path android:fillColor="#FF2ECC71"
+        android:pathData="M96,112 q16,-6 26,4 q6,14 -4,28 q-8,12 -16,6 q-4,-10 -10,-16 q-4,-14 4,-22 z" />
+</vector>
